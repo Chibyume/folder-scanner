@@ -1,0 +1,7 @@
+scanner
+indexer
+query
+index.txt
+dupes.txt
+testdata/
+*.o
