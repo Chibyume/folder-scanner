@@ -202,7 +202,17 @@ int main(int argc, char **argv) {
     // STEP 4: Time the scan w/ the monotonic clock.
     double t0 = now_seconds();
 
-    worker(NULL);                          // re-do this later (session 4, threads)
+    pthread_t *tids = malloc(settings.thread_count * sizeof *tids); // memory allocation
+
+    for (int i = 0; i < settings.thread_count; i++) {
+        if (pthread_create(&tids[i], NULL, worker, NULL) != 0) {    // starts a new thread, stores ID. pthread_create returns 0 on success, so if it doesn't..
+            fprintf(stderr, "error: pthread_create failed\n");      // .. print an error that it failed to create, and return 1.
+            return 1;
+        }
+    }
+    for (int i = 0; i < settings.thread_count; i++)
+        pthread_join(tids[i], NULL);
+    free(tids);
 
     double t1 = now_seconds();
 

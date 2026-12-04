@@ -30,6 +30,7 @@ typedef struct entry {
 
 static entry_t *table[NBUCKETS];
 static long n_entries;
+static pthread_mutex_t hash_lock = PTHREAD_MUTEX_INITIALIZER;
 
 void dupes_init(void) { // initialize the set of duplicates
     memset(table, 0, sizeof table);
@@ -37,14 +38,16 @@ void dupes_init(void) { // initialize the set of duplicates
 }
 
 void dupes_add(const char *path, off_t size, uint64_t hash) { // add to the set of duplicates
-    entry_t *e = malloc(sizeof *e); // allocate memory, then continue
+    entry_t *e = malloc(sizeof *e); // allocate memory before locking, then continue
     e -> hash = hash;
     e -> size = size;
     e -> path = strdup(path);
     size_t b = hash % NBUCKETS;
+    pthread_mutex_lock(&hash_lock);
     e -> next = table[b];
-    table[b] = e;
+    table[b] = e;  // filling new entry only touches already allocated memory.
     n_entries++; // add to the iterator to keep count
+    pthread_mutex_unlock(&hash_lock);
 }
 
 // ---- summary (stderr, so it never mixes into the pipe and goes to terminal) ---- //
