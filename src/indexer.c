@@ -116,13 +116,14 @@ static int read_records(void) {
             failed = 1;
             continue;
         }
-        if (index_file(path) == -1)
-            failed = 1;
-    }
+        
+        index_file(path); // Edited this to fix the fact that one bad file breaks the scanner and throws away the info of all the other thousand files. ("bad file" e.g., changed permissions, deleted, moved locations, etc.) - john 🌴 (12/5/26)
+    } 
     if (ferror(stdin)) {
         fputs("could not read scanner output\n", stderr);
         failed = 1;
     }
+    
     free(line);
     return failed ? -1 : 0;
 }
