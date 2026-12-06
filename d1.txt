@@ -1,0 +1,9 @@
+DUP_FILES 2 files, 29 bytes each
+  testdata/alpha/sub/b.txt
+  testdata/beta/sub/b.txt
+DUP_FILES 3 files, 30 bytes each
+  testdata/alpha/a.txt
+  testdata/beta/a.txt
+  testdata/gamma/copy.txt
+DUP_FOLDER testdata/alpha testdata/beta
+DUP_FOLDER testdata/alpha/sub testdata/beta/sub

@@ -215,12 +215,18 @@ int main(int argc, char **argv) {
     free(tids);
 
     double t1 = now_seconds();
+    fflush(stdout);
 
-    // STEP 5: report it.
-    print_summary(t1 - t0, 0, 0); // session 4 shows real dupe counts
+    FILE *d = fopen("dupes.txt", "w");
+    if (d == NULL) { perror("dupes.txt"); return 1; }   // open the file, if it's null print the error, otherwise...
+    int groups = dupes_report_files(d);                 // ...report dupe files and pairs
+    int pairs  = dupes_report_folders(d, root);
+    fclose(d);
 
-    // STEP 6: free everything we allocated
-    queue_destroy(&work_queue);
+    print_summary(t1 - t0, groups, pairs);              // print the whole summary
+
+    queue_destroy(&work_queue);                         // reset queue, dupes, and visited files.
+    dupes_free();
     visited_free();
     return 0;
 }

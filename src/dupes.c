@@ -78,18 +78,20 @@ static int cmp_entry(const void *a, const void *b) {    // sort order: hash, siz
     return strcmp(x -> path, y -> path);
 }
 
-/* Duplicate files: same hash AND same size. Sorting first makes the
-   report identical no matter which thread found which file. */
+// ------- duplicate files: same hash AND same size ------- //
+
 int dupes_report_files(FILE *out) {
     entry_t **arr = all_entries();
-    qsort(arr, n_entries, sizeof *arr, cmp_entry);
+    qsort(arr, n_entries, sizeof *arr, cmp_entry); // sort first = report identical
+    
     int groups = 0;
     long i = 0;
+
     while (i < n_entries) {
         long j = i + 1;
         while (j < n_entries && arr[j] -> hash == arr[i] -> hash && arr[j] -> size == arr[i] -> size)
             j++;
-        if (j - i >= 2) {
+        if (j - i >= 2) { // if it's 2 or more, log it as a duplicate
             groups++;
             fprintf(out, "DUP_FILES %ld files, %lld bytes each\n", j - i, (long long)arr[i] -> size);
             for (long k = i; k < j; k++)
@@ -97,8 +99,125 @@ int dupes_report_files(FILE *out) {
         }
         i = j;
     }
+
     free(arr);
     return groups;
+}
+
+// ------------------- duplicate folders -------------------- //
+
+// one folder we've seen + its stats
+
+typedef struct {
+    char *dir;              // folder path
+    uint64_t fingerprint;   // sum of one number per file anywhere inside it 
+    long file_count;        // how many processed files are inside it        
+
+} folder_t; 
+
+// basically its one number for the file at the path with the content
+// fnv-1a over the path but starts at the files content hash so it mixes the path and content together.
+// same content at diff path OR diff content at same path = diff number.
+
+static uint64_t file_fingerprint(const char *rel_path, uint64_t content_hash) {
+    uint64_t h = content_hash;
+    for (const char *c = rel_path; *c; c++) {
+        h ^= (unsigned char)*c;
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+// index of folder whos path is the first characters of path OR -1 if its new
+static long find_folder(const folder_t *folders, long n, const char *path, size_t len) {
+    for (long i = 0; i < n; i++)
+        if (strncmp(folders[i].dir, path, len) == 0 && folders[i].dir[len] == '\0')
+            return i;
+    return -1;
+}
+
+// sort fingerprint, filecount, directory
+static int cmp_folder(const void *a, const void *b) {
+    const folder_t *x = a;
+    const folder_t *y = b;
+    if (x -> fingerprint < y -> fingerprint) return -1;
+    if (x -> fingerprint > y -> fingerprint) return 1;
+    if (x -> file_count < y -> file_count) return -1;
+    if (x -> file_count > y -> file_count) return 1;
+    return strcmp(x -> dir, y -> dir);
+}
+
+// report the duped folders, w/ the same # of files and same fingerprint
+int dupes_report_folders(FILE *out, const char *root) {
+    size_t root_len = strlen(root);
+    long n = 0, cap = 16;
+    folder_t *folders = malloc(cap * sizeof *folders);
+
+    // STEP 1: add the # for every processed file to every folder above it
+    for (int b = 0; b < NBUCKETS; b++) {
+        for (entry_t *e = table[b]; e; e = e -> next) {
+            const char *p = e -> path;
+            for (size_t k = root_len; p[k]; k++) {
+                if (p[k] != '/')
+                    continue;
+                
+                // p[0..k) is a folder; p + k + 1 is the file's path inside it.
+
+                long f = find_folder(folders, n, p, k);
+
+                if (f < 0) {                          // first time: add it
+                    if (n == cap) {
+                        cap *= 2;
+                        folders = realloc(folders, cap * sizeof *folders);
+                    }
+
+                    folders[n].dir = strndup(p, k);
+                    folders[n].fingerprint = 0;
+                    folders[n].file_count = 0;
+
+                    f = n++;
+                }
+
+                folders[f].fingerprint += file_fingerprint(p + k + 1, e -> hash);
+                folders[f].file_count++;
+            }
+        }
+    }
+
+    // STEP 2: qsort so the folders w/ same fingerprint and count are neighbors
+    qsort(folders, n, sizeof *folders, cmp_folder);
+
+    // STEP 3: iterate through
+    int pairs = 0;
+    long i = 0;
+
+    while (i < n) {
+        long j = i + 1;
+        while (j < n && folders[j].fingerprint == folders[i].fingerprint
+                     && folders[j].file_count == folders[i].file_count)
+            j++;
+        for (long x = i; x < j; x++)    // if 2 or more, count as duplicate
+            for (long y = x + 1; y < j; y++) {
+                fprintf(out, "DUP_FOLDER %s %s\n", folders[x].dir, folders[y].dir);
+                pairs++;
+            }
+        i = j;
+    }
+
+    for (long k = 0; k < n; k++)
+        free(folders[k].dir);
+    free(folders);
+    return pairs;
+}
+
+// free all entries in the hash table
+void dupes_free(void) {
+    for (int b = 0; b < NBUCKETS; b++) {
+        entry_t *e = table[b];
+        while (e) { entry_t *nx = e -> next; free(e -> path); free(e); e = nx; }
+        table[b] = NULL;
+    }
+    n_entries = 0;
 }
 
 // ---- summary (stderr, so it never mixes into the pipe and goes to terminal) ---- //

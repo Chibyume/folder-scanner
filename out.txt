@@ -1,0 +1,6 @@
+FILE	testdata/beta/a.txt	30	939ba1492ce4b262
+FILE	testdata/beta/sub/b.txt	29	2086cfc7621035ae
+FILE	testdata/gamma/c.txt	22	31880c4543b42719
+FILE	testdata/gamma/copy.txt	30	939ba1492ce4b262
+FILE	testdata/alpha/a.txt	30	939ba1492ce4b262
+FILE	testdata/alpha/sub/b.txt	29	2086cfc7621035ae
