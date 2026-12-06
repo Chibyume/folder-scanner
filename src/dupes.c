@@ -50,6 +50,57 @@ void dupes_add(const char *path, off_t size, uint64_t hash) { // add to the set 
     pthread_mutex_unlock(&hash_lock);
 }
 
+// ---------- copy entries to one array (after pthread_join) ---------- //
+
+static entry_t **all_entries(void) {
+    entry_t **arr = malloc((n_entries + 1) * sizeof *arr); // allocate memory
+
+    long k = 0;
+    for (int b = 0; b < NBUCKETS; b++) // loop thru the number of buckets, iterate for every entry, add to array.
+        for (entry_t *e = table[b]; e; e = e -> next)
+            arr[k++] = e;
+    return arr;
+}
+
+static int cmp_entry(const void *a, const void *b) {    // sort order: hash, size, path
+    const entry_t *x = *(entry_t * const *)a;           // same hash + size = identical content,
+    const entry_t *y = *(entry_t * const *)b;           // so dupes end up next to each other.
+
+    // STEP 1: compare content hash:
+    if ((x -> hash) < (y -> hash)) return -1;
+    if ((x -> hash) > (y -> hash)) return 1;
+   
+    // STEP 2: compare sizes:
+    if ((x -> size) < (y -> size)) return -1;
+    if ((x -> size) > (y -> size)) return 1;
+
+    // STEP 3: compare paths:
+    return strcmp(x -> path, y -> path);
+}
+
+/* Duplicate files: same hash AND same size. Sorting first makes the
+   report identical no matter which thread found which file. */
+int dupes_report_files(FILE *out) {
+    entry_t **arr = all_entries();
+    qsort(arr, n_entries, sizeof *arr, cmp_entry);
+    int groups = 0;
+    long i = 0;
+    while (i < n_entries) {
+        long j = i + 1;
+        while (j < n_entries && arr[j] -> hash == arr[i] -> hash && arr[j] -> size == arr[i] -> size)
+            j++;
+        if (j - i >= 2) {
+            groups++;
+            fprintf(out, "DUP_FILES %ld files, %lld bytes each\n", j - i, (long long)arr[i] -> size);
+            for (long k = i; k < j; k++)
+                fprintf(out, "  %s\n", arr[k] -> path);
+        }
+        i = j;
+    }
+    free(arr);
+    return groups;
+}
+
 // ---- summary (stderr, so it never mixes into the pipe and goes to terminal) ---- //
 
 void print_summary(double secs, int groups, int pairs) { // print function
