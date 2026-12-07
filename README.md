@@ -114,4 +114,6 @@ Beyond 4 threads there is little new hardware to use, so remaining time heads to
 
 ## Testing
 
-(C)
+- tests/make_testdata.sh builds a small folder with known answers (duplicate files and folders, a skipped .png, an unreadable file, a symlink loop)
+- tests/check_same.sh runs 1 and 8 threads and compares the FILE output, dupes.txt and summary counts; IDENTICAL on testdata and on /usr/include
+- ThreadSanitizer: 0 warnings at 8 threads. valgrind: 0 bytes in use at exit and 0 errors for the scanner
