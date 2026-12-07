@@ -2,20 +2,20 @@
 set -eu -o pipefail
 export LC_ALL=C
 
-# run in a temp folder so we can make our own testdata
+# use a temp folder so we don't touch the project's testdata
 repo=$(cd "$(dirname "$0")/.." && pwd)
 workdir=$(mktemp -d "${TMPDIR:-/tmp}/folder-index-query.XXXXXX")
 trap 'rm -rf "$workdir"' EXIT
 cd "$workdir"
 
-# sample files w/ repeated words, punctuation and spaces in the paths
+# try repeated words, punctuation and file names with spaces
 mkdir -p 'samples/sub dir' empty
 printf '%s' 'Systems, THREADS! threads. kernel' > samples/b.txt
 printf '%s\n' 'Operating SYSTEMS threads, THREADS. C11' > 'samples/sub dir/a file.txt'
 printf '%s\n' 'systems-only' > 'samples/sub dir/other.txt'
 printf '%s\n' 'systems threads skippedword' > samples/skipped.md
 
-# what the index should look like for the files above
+# what we should get back
 printf 'c11\t1\tsamples/sub dir/a file.txt\n' > expected-index.txt
 printf 'kernel\t1\tsamples/b.txt\n' >> expected-index.txt
 printf 'only\t1\tsamples/sub dir/other.txt\n' >> expected-index.txt
@@ -23,7 +23,7 @@ printf 'operating\t1\tsamples/sub dir/a file.txt\n' >> expected-index.txt
 printf 'systems\t3\tsamples/b.txt\tsamples/sub dir/a file.txt\tsamples/sub dir/other.txt\n' >> expected-index.txt
 printf 'threads\t2\tsamples/b.txt\tsamples/sub dir/a file.txt\n' >> expected-index.txt
 
-# send the same path twice w/ another file in between
+# send the same file twice, out of order
 file_record() {
     printf 'FILE\t%s\t%d\t0' "$1" "$(wc -c < "$1")"
 }
@@ -46,19 +46,19 @@ scan_to_index() {
     fi
 }
 
-# check the same index w/ 1 thread and w/ 4
+# 1 and 4 threads should give us the same index
 for workers in 1 4; do
     scan_to_index samples "$workers" index.txt
     diff -u expected-index.txt index.txt
 done
 
-# compare the paths query printed w/ the ones we expected
+# check which files came back
 check_query() {
     "$repo/query" index.txt "$@" > matches.txt
     diff -u expected-matches.txt matches.txt
 }
 
-# try mixed case, repeated words and words that show up in different files
+# both words have to be in the same file
 printf '%s\n' 'samples/b.txt' 'samples/sub dir/a file.txt' 'samples/sub dir/other.txt' > expected-matches.txt
 check_query SyStEmS
 printf '%s\n' 'samples/b.txt' 'samples/sub dir/a file.txt' > expected-matches.txt
@@ -75,7 +75,7 @@ test ! -s empty-index.txt
 "$repo/query" empty-index.txt systems > matches.txt
 diff -u expected-matches.txt matches.txt
 
-# a bad size or hash should give an error and leave the old index alone
+# a bad size or hash shouldn't overwrite the index
 check_bad_record() {
     {
         file_record 'samples/b.txt'; printf '\n'
@@ -83,7 +83,7 @@ check_bad_record() {
     } > bad-records.txt
 
     if "$repo/indexer" index.txt < bad-records.txt 2> indexer.log; then
-        printf 'Expected indexer to reject %s\n' "$3" >&2
+        printf 'indexer accepted %s\n' "$3" >&2
         exit 1
     fi
     test -s indexer.log
@@ -96,18 +96,18 @@ check_bad_record 33 not-hex 'an invalid file hash'
 # says 2 paths but there's only 1
 printf 'threads\t2\tsamples/b.txt\n' > bad-index.txt
 if "$repo/query" bad-index.txt threads > matches.txt 2> query.log; then
-    printf '%s\n' 'Expected query to reject a mismatched path count' >&2
+    printf '%s\n' 'query accepted 1 path when the row said 2' >&2
     exit 1
 fi
 test -s query.log
 diff -u expected-matches.txt matches.txt
 
-# no input should still create the file (0 bytes)
+# no input should still give us an empty file
 "$repo/indexer" no-input.txt < /dev/null
 test -f no-input.txt
 test ! -s no-input.txt
 
-# missing index = exit 1 w/ the error on stderr
+# missing index should give an error and exit 1
 status=0
 "$repo/query" missing.txt threads > matches.txt 2> query.log || status=$?
 test "$status" -eq 1
@@ -115,7 +115,7 @@ test ! -s matches.txt
 printf '%s\n' 'missing.txt: No such file or directory' > expected-error.txt
 diff -u expected-error.txt query.log
 
-# THREADS finds all 3 copies, anything w/ zebra finds none
+# THREADS should find all 3 copies and zebra shouldn't find any
 bash "$repo/tests/make_testdata.sh" > /dev/null
 scan_to_index testdata 4 index.txt
 printf '%s\n' testdata/alpha/a.txt testdata/beta/a.txt testdata/gamma/copy.txt > expected-matches.txt
@@ -124,7 +124,7 @@ check_query THREADS
 check_query zebra
 check_query operating zebra
 
-# gone.txt disappeared after the scan but a.txt should still get indexed
+# we should still get a.txt even if gone.txt was deleted
 {
     file_record testdata/alpha/a.txt; printf '\n'
     printf 'FILE\ttestdata/gone.txt\t0\t0\n'

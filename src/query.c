@@ -4,13 +4,11 @@
 #include <inttypes.h>
 #include <sys/types.h>
 
-// ---------- command-line arguments ---------- //
-
 static int compare_strings(const void *a, const void *b) {  // qsort uses this for words and paths
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
-// lowercase the words and get rid of repeats (ex. THREADS threads = threads)
+// THREADS and threads count as the same search word
 static size_t prepare_words(char **words, size_t count) {
     for (size_t i = 0; i < count; i++) {
         if (!*words[i])
@@ -31,7 +29,7 @@ static size_t prepare_words(char **words, size_t count) {
     return unique;
 }
 
-// ---------- reading the paths for one word ---------- //
+// read the paths and check that the count matches
 
 static int read_paths(char *fields, char ***result, size_t *count) {
     const char *number = next_field(&fields);
@@ -70,7 +68,7 @@ static int read_paths(char *fields, char ***result, size_t *count) {
     return 1;
 }
 
-// go thru both sorted lists once and keep the paths they have in common
+// keep a file only if it also has the next word
 static void intersect_paths(char **paths, size_t path_count, char **matches, size_t *count) {
     size_t j = 0;
     size_t kept = 0;
@@ -85,7 +83,7 @@ static void intersect_paths(char **paths, size_t path_count, char **matches, siz
     *count = kept;
 }
 
-// ---------- searching the index ---------- //
+// the words are sorted so we only go through the index once
 
 static int search(FILE *index, const char *index_path, char **words, size_t word_count) {
     char **matches = NULL;
@@ -108,7 +106,7 @@ static int search(FILE *index, const char *index_path, char **words, size_t word
         int cmp = strcmp(word, words[term]);
         if (cmp > 0)  // already passed the word we needed
             break;
-        if (cmp < 0)  // haven't gotten to it yet
+        if (cmp < 0)  // keep looking
             continue;
 
         char **paths;
@@ -119,7 +117,7 @@ static int search(FILE *index, const char *index_path, char **words, size_t word
         }
 
         if (term == 0 && path_count) {
-            // copy the paths b/c getline reuses the same buffer on the next line
+            // copy these now since getline reuses the buffer
             matches = resize(NULL, path_count, sizeof(*matches));
             for (size_t i = 0; i < path_count; i++) {
                 if (i == 0 || strcmp(paths[i - 1], paths[i]) != 0)
@@ -131,7 +129,7 @@ static int search(FILE *index, const char *index_path, char **words, size_t word
         free(paths);
 
         term++;
-        if (match_count == 0)  // no files left w/ all the words so far
+        if (match_count == 0)  // no files left to check
             break;
     }
 
@@ -141,7 +139,7 @@ static int search(FILE *index, const char *index_path, char **words, size_t word
         fprintf(stderr, "%s: could not read index\n", index_path);
         failed = 1;
     }
-    if (!failed && term == word_count) {  // found every word, print the paths we kept
+    if (!failed && term == word_count) {  // all words matched, print the files
         for (size_t i = 0; i < match_count; i++)
             puts(matches[i]);
         if (fflush(stdout) == EOF || ferror(stdout))
@@ -155,8 +153,6 @@ static int search(FILE *index, const char *index_path, char **words, size_t word
     return failed ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
-// ---------- main ---------- //
-
 int main(int argc, char **argv) {
     size_t word_count = argc >= 3 ? prepare_words(argv + 2, (size_t)(argc - 2)) : 0;
     if (word_count == 0) {
@@ -164,7 +160,7 @@ int main(int argc, char **argv) {
         return EXIT_FAILURE;
     }
 
-    FILE *index = fopen(argv[1], "r");  // argv[1] = index file, argv[2] and up = search words
+    FILE *index = fopen(argv[1], "r");  // index file first, then the words
     if (!index) {
         fprintf(stderr, "%s: %s\n", argv[1], strerror(errno));
         return EXIT_FAILURE;

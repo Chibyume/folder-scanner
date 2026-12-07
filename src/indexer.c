@@ -6,11 +6,11 @@
 
 #define WORD_BUCKETS 8192
 
-// ---------- hash table (word -> file paths) ---------- //
+// each word has a list of files it showed up in
 
 typedef struct Word {
     char *text;
-    char **paths;  // files we found this word in
+    char **paths;
     size_t count, capacity;
     struct Word *next;  // next word in the same bucket
 } Word;
@@ -18,7 +18,7 @@ typedef struct Word {
 static Word *words[WORD_BUCKETS];
 static size_t word_count;
 
-// add the path to the list for this word
+// look up the word and add the file if we need to
 static void add_word(const char *text, const char *path) {
     unsigned long hash = 0;
     for (const unsigned char *p = (const unsigned char *)text; *p; p++)
@@ -35,7 +35,7 @@ static void add_word(const char *text, const char *path) {
         word_count++;
     }
 
-    if (word->count && strcmp(word->paths[word->count - 1], path) == 0)  // same word again in this file
+    if (word->count && strcmp(word->paths[word->count - 1], path) == 0)  // already added this file
         return;
     if (word->count == word->capacity) {
         word->capacity = word->capacity ? word->capacity * 2 : 4;
@@ -44,11 +44,11 @@ static void add_word(const char *text, const char *path) {
     word->paths[word->count++] = copy_string(path);
 }
 
-// ---------- reading a file ---------- //
+// read the whole file first so we don't keep half a file if the read fails
 
 static void index_file(const char *path) {
     FILE *in = fopen(path, "r");
-    if (!in) {  // file got moved, deleted or we lost permission
+    if (!in) {  // the file might be gone by now
         fprintf(stderr, "%s: %s\n", path, strerror(errno));
         return;
     }
@@ -61,12 +61,12 @@ static void index_file(const char *path) {
             capacity *= 2;
             text = resize(text, capacity, 1);
         }
-        text[len++] = word_char(ch) ? (char)lower_char(ch) : '\0';  // a separator ends the word
+        text[len++] = word_char(ch) ? (char)lower_char(ch) : '\0';  // split the words here
     }
 
     int failed = ferror(in);
     fclose(in);
-    if (failed) {  // skip the whole file b/c we only got part of it
+    if (failed) {
         fprintf(stderr, "%s: read failed\n", path);
     } else {
         text[len] = '\0';
@@ -78,7 +78,7 @@ static void index_file(const char *path) {
     free(text);
 }
 
-// ---------- checking the FILE lines from the scanner ---------- //
+// check the size and hash we got from the scanner
 
 static int valid_size(const char *size) {  // size in bytes, base 10
     if (!size || *size < '0' || *size > '9')
@@ -134,7 +134,7 @@ static int read_records(void) {  // one line per file (FILE, path, size, hash)
     return failed ? -1 : 0;
 }
 
-// ---------- sorting and writing the index ---------- //
+// sort the words and paths so thread order doesn't matter
 
 static int by_word(const void *a, const void *b) {  // sort the rows by word
     const Word *left = *(Word *const *)a;
@@ -163,7 +163,7 @@ static void write_word(FILE *out, Word *word) {
     word->count = unique;
 }
 
-// put the words from all the buckets into one array so we can sort them
+// get all the words in one array for qsort
 static int save_index(const char *path) {
     FILE *out = fopen(path, "w");
     if (!out) {
@@ -192,7 +192,7 @@ static int save_index(const char *path) {
     return failed ? -1 : 0;
 }
 
-// free the paths for each word, then the word itself
+// free each word and its paths
 static void free_index(void) {
     for (size_t i = 0; i < WORD_BUCKETS; i++) {
         while (words[i]) {
@@ -207,8 +207,6 @@ static void free_index(void) {
     }
 }
 
-// ---------- main ---------- //
-
 int main(int argc, char **argv) {
     if (argc != 2) {
         fputs("usage: indexer index.txt\n", stderr);
@@ -216,7 +214,7 @@ int main(int argc, char **argv) {
     }
 
     int status = read_records();
-    if (status == 0)  // bad FILE line = don't overwrite the index
+    if (status == 0)  // only write the index if the FILE lines were good
         status = save_index(argv[1]);
     free_index();
     return status == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

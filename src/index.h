@@ -7,11 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-// ---------- memory helpers ---------- //
-
 static inline void *resize(void *ptr, size_t count, size_t size) {
     void *result = NULL;
-    if (count <= SIZE_MAX / size)  // check for overflow before multiplying
+    if (count <= SIZE_MAX / size)  // make sure count * size fits
         result = realloc(ptr, count * size);
     if (!result) {
         fputs("out of memory\n", stderr);
@@ -25,7 +23,7 @@ static inline char *copy_string(const char *s) {
     return memcpy(resize(NULL, size, 1), s, size);
 }
 
-// ---------- tabs separate the fields on each line ---------- //
+// grab everything up to the next tab
 
 static inline char *next_field(char **line) {
     if (!*line)
@@ -33,19 +31,17 @@ static inline char *next_field(char **line) {
     char *field = *line;
     char *tab = strchr(field, '\t');
     if (tab)
-        *tab++ = '\0';  // end this field and move past the tab
+        *tab++ = '\0';  // next field starts right after the tab
     *line = tab;
     return field;
 }
 
-// ---------- word helpers ---------- //
-
-static inline int word_char(int ch) {  // 1 = letter or digit, 0 = separator
+static inline int word_char(int ch) {  // letters and numbers stay in the word
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
            (ch >= '0' && ch <= '9');
 }
 
-static inline int lower_char(int ch) {  // A thru Z -> a thru z
+static inline int lower_char(int ch) {  // A-Z to a-z
     if (ch >= 'A' && ch <= 'Z')
         return ch + ('a' - 'A');
     return ch;
