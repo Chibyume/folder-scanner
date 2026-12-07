@@ -85,11 +85,32 @@ requested word. There is no output when no file matches.
 
 ## Duplicates
 
-(C)
+Duplicate files are two or more processed files with the same size and same hash of their contents. Each worker thread has (hash, size, path) to a shared hash table.
+
+Duplicate folders are duplicates when they contain the same files at the same relative paths with the same content. Folder names aren't compared here.
+Each folder gets their own 64-bit fingerprint - the sum over every file inside it, of the hash to the relative path. Mixing path and content inside of it results in a different fingerprint.
+Folders with same fingerprint and file count are duplicates.
 
 ## Performance comparison
 
-(C)
+Machine: Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz, 8 cores available to WSL. Input: /usr/include, .h files
+(2,008 files). One untimed warm-up run, then 3 timed runs per thread count.
+Elapsed time covers the multithreaded scan only; the duplicate analysis runs
+afterward on one thread and is not included.
+
+One untimed warm-up run, then 3 timed runs per thread count. Elapsed
+time covers the multithreaded scan only; the duplicate analysis runs afterward on
+one thread and is not included.
+
+| Threads | Run 1 (s) | Run 2 (s) | Run 3 (s) | Average (s) | Output identical to 1 thread? |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0.0484 | 0.0462 | 0.0486 | 0.0477 | (baseline) |
+| 2 | 0.0258 | 0.0255 | 0.0242 | 0.0252 | yes |
+| 4 | 0.0156 | 0.0172 | 0.0172 | 0.0167 | yes |
+| 8 | 0.0160 | 0.0163 | 0.0165 | 0.0163 | yes |
+
+When we take a warm cache, 2 threads scanned usr/include 1.9x faster than 1 thread, and 4 threads 2.9x faster. 8 threads gave no further gain. This machine has 4 physical cores, and the other 4 "cores" are hyperthreads.
+Beyond 4 threads there is little new hardware to use, so remaining time heads to the system calls and to threads waiting on the queue. All thread counts produced identical FILE output, summary counts, and dupes.txt.
 
 ## Testing
 
