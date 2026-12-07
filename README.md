@@ -65,23 +65,33 @@ Workers are created with `pthread_create()` and joined with `pthread_join()` in
 
 ## Message format (scanner -> indexer)
 
-For every file it reads, the scanner writes a tab-separated
-`FILE  path  size  hash` record to stdout. The size is in bytes and the
-hash is 64-bit FNV-1a in hexadecimal. Scan counts and timing go to stderr.
-Paths can contain spaces. The record format reserves tabs and line breaks.
-Each record is printed while holding `output_lock`, so records from different
-threads never interleave.
+The scanner writes one line to stdout for each file it reads. The pipe sends
+these lines to the indexer. Warnings and the scan summary go to stderr.
+
+`FILE<TAB>path<TAB>size<TAB>hash`
+
+Size is the number of bytes in decimal. The hash is a 64-bit FNV-1a value
+written as 16 hex digits. Spaces in paths are fine. Tabs separate fields and
+line breaks end records, so paths can't contain tabs, carriage returns or
+newlines. Each worker holds `output_lock` for the whole line so other workers
+can't print in the middle of it.
 
 ## Index format and query
 
-The indexer opens the file in each record and groups paths by word. It
-lowercases ASCII letters and splits words at characters other than letters
-or digits. The index rows are tab-separated `word  count  path1  path2 ...`.
-Words and paths are sorted, and each path appears once per word, so the index
-is identical no matter how many scanner threads were used.
+The indexer groups ASCII letters and digits into words and converts letters
+to lowercase. Everything else separates words. Each index row looks like
+`word<TAB>count<TAB>path1<TAB>path2...`, where count is the number of
+distinct paths for that word. Sorting both the words and their paths
+gives the same index regardless of which worker finishes first.
 
-Give the query one word per argument. It prints the paths shared by every
-requested word. There is no output when no file matches.
+If a file disappears or can't be read, the indexer warns on stderr, skips
+that file and keeps going. A malformed record makes the indexer report the
+line number and exit with an error before writing the index.
+
+Run `./query index.txt operating systems` to find files with both words.
+Pass the index first, then one word per argument. The search ignores case
+and prints one path per line. If no file contains every word, it prints
+nothing.
 
 ## Duplicates
 
@@ -117,3 +127,5 @@ Beyond 4 threads there is little new hardware to use, so remaining time heads to
 - tests/make_testdata.sh builds a small folder with known answers (duplicate files and folders, a skipped .png, an unreadable file, a symlink loop)
 - tests/check_same.sh runs 1 and 8 threads and compares the FILE output, dupes.txt and summary counts; IDENTICAL on testdata and on /usr/include
 - ThreadSanitizer: 0 warnings at 8 threads. valgrind: 0 bytes in use at exit and 0 errors for the scanner
+- `tests/index_query.sh` checks sorted results, repeated paths, spaces, punctuation, bad records, empty input, missing indexes, vanished files, uppercase searches and missing words in single- and multi-word queries.
+- `valgrind --leak-check=full` reported 0 bytes in use at exit and 0 errors for the indexer, a matching query and a query with no matches.
