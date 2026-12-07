@@ -7,10 +7,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Resize an array and stop if its size overflows or memory runs out.
+// ---------- memory helpers ---------- //
+
 static inline void *resize(void *ptr, size_t count, size_t size) {
     void *result = NULL;
-    if (count <= SIZE_MAX / size)
+    if (count <= SIZE_MAX / size)  // check for overflow before multiplying
         result = realloc(ptr, count * size);
     if (!result) {
         fputs("out of memory\n", stderr);
@@ -19,32 +20,32 @@ static inline void *resize(void *ptr, size_t count, size_t size) {
     return result;
 }
 
-// Keep a copy of a string after its input buffer changes.
 static inline char *copy_string(const char *s) {
-    size_t size = strlen(s) + 1;
+    size_t size = strlen(s) + 1;  // +1 for the '\0'
     return memcpy(resize(NULL, size, 1), s, size);
 }
 
-// Return one tab-separated field and move to the next one.
+// ---------- tabs separate the fields on each line ---------- //
+
 static inline char *next_field(char **line) {
     if (!*line)
         return NULL;
     char *field = *line;
     char *tab = strchr(field, '\t');
     if (tab)
-        *tab++ = '\0';
+        *tab++ = '\0';  // end this field and move past the tab
     *line = tab;
     return field;
 }
 
-// Treat ASCII letters and digits as part of a word.
-static inline int word_char(int ch) {
+// ---------- word helpers ---------- //
+
+static inline int word_char(int ch) {  // 1 = letter or digit, 0 = separator
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
            (ch >= '0' && ch <= '9');
 }
 
-// Convert uppercase ASCII letters to lowercase.
-static inline int lower_char(int ch) {
+static inline int lower_char(int ch) {  // A thru Z -> a thru z
     if (ch >= 'A' && ch <= 'Z')
         return ch + ('a' - 'A');
     return ch;

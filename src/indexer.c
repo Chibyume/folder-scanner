@@ -6,18 +6,19 @@
 
 #define WORD_BUCKETS 8192
 
-// Each word keeps the paths of files that contain it.
+// ---------- hash table (word -> file paths) ---------- //
+
 typedef struct Word {
     char *text;
-    char **paths;
+    char **paths;  // files we found this word in
     size_t count, capacity;
-    struct Word *next;
+    struct Word *next;  // next word in the same bucket
 } Word;
 
 static Word *words[WORD_BUCKETS];
 static size_t word_count;
 
-// Find or create the word and record its file path.
+// add the path to the list for this word
 static void add_word(const char *text, const char *path) {
     unsigned long hash = 0;
     for (const unsigned char *p = (const unsigned char *)text; *p; p++)
@@ -27,14 +28,14 @@ static void add_word(const char *text, const char *path) {
     Word *word = words[bucket];
     while (word && strcmp(word->text, text) != 0)
         word = word->next;
-    if (!word) {
+    if (!word) {  // first time seeing this word
         word = resize(NULL, 1, sizeof(*word));
         *word = (Word){.text = copy_string(text), .next = words[bucket]};
         words[bucket] = word;
         word_count++;
     }
 
-    if (word->count && strcmp(word->paths[word->count - 1], path) == 0)
+    if (word->count && strcmp(word->paths[word->count - 1], path) == 0)  // same word again in this file
         return;
     if (word->count == word->capacity) {
         word->capacity = word->capacity ? word->capacity * 2 : 4;
@@ -43,10 +44,11 @@ static void add_word(const char *text, const char *path) {
     word->paths[word->count++] = copy_string(path);
 }
 
-// Read the whole file before adding words so a failed read leaves no partial matches.
+// ---------- reading a file ---------- //
+
 static void index_file(const char *path) {
     FILE *in = fopen(path, "r");
-    if (!in) {
+    if (!in) {  // file got moved, deleted or we lost permission
         fprintf(stderr, "%s: %s\n", path, strerror(errno));
         return;
     }
@@ -59,12 +61,12 @@ static void index_file(const char *path) {
             capacity *= 2;
             text = resize(text, capacity, 1);
         }
-        text[len++] = word_char(ch) ? (char)lower_char(ch) : '\0';
+        text[len++] = word_char(ch) ? (char)lower_char(ch) : '\0';  // a separator ends the word
     }
 
     int failed = ferror(in);
     fclose(in);
-    if (failed) {
+    if (failed) {  // skip the whole file b/c we only got part of it
         fprintf(stderr, "%s: read failed\n", path);
     } else {
         text[len] = '\0';
@@ -76,8 +78,9 @@ static void index_file(const char *path) {
     free(text);
 }
 
-// Check that the byte count fits in an unsigned 64-bit integer.
-static int valid_size(const char *size) {
+// ---------- checking the FILE lines from the scanner ---------- //
+
+static int valid_size(const char *size) {  // size in bytes, base 10
     if (!size || *size < '0' || *size > '9')
         return 0;
 
@@ -87,16 +90,14 @@ static int valid_size(const char *size) {
     return !errno && *end == '\0' && bytes <= UINT64_MAX;
 }
 
-// Accept one to sixteen hexadecimal digits.
-static int valid_hash(const char *hash) {
+static int valid_hash(const char *hash) {  // 1 to 16 hex digits
     if (!hash)
         return 0;
     size_t digits = strspn(hash, "0123456789abcdefABCDEF");
     return digits > 0 && digits <= 16 && hash[digits] == '\0';
 }
 
-// Check each scanner record and flag malformed lines before saving the index.
-static int read_records(void) {
+static int read_records(void) {  // one line per file (FILE, path, size, hash)
     char *line = NULL;
     size_t capacity = 0, number = 0;
     int failed = 0;
@@ -133,21 +134,20 @@ static int read_records(void) {
     return failed ? -1 : 0;
 }
 
-// Compare words in alphabetical order.
-static int by_word(const void *a, const void *b) {
+// ---------- sorting and writing the index ---------- //
+
+static int by_word(const void *a, const void *b) {  // sort the rows by word
     const Word *left = *(Word *const *)a;
     const Word *right = *(Word *const *)b;
     return strcmp(left->text, right->text);
 }
 
-// Compare paths so their order is independent of the scanner threads.
-static int by_path(const void *a, const void *b) {
+static int by_path(const void *a, const void *b) {  // sort the paths on each row
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
-// Sort the paths and write each distinct path once for this word.
 static void write_word(FILE *out, Word *word) {
-    qsort(word->paths, word->count, sizeof(*word->paths), by_path);
+    qsort(word->paths, word->count, sizeof(*word->paths), by_path);  // same paths end up together
     size_t unique = 1;
     for (size_t i = 1; i < word->count; i++) {
         if (strcmp(word->paths[unique - 1], word->paths[i]) == 0)
@@ -163,7 +163,7 @@ static void write_word(FILE *out, Word *word) {
     word->count = unique;
 }
 
-// Collect the words from the hash table and write the rows in sorted order.
+// put the words from all the buckets into one array so we can sort them
 static int save_index(const char *path) {
     FILE *out = fopen(path, "w");
     if (!out) {
@@ -192,7 +192,7 @@ static int save_index(const char *path) {
     return failed ? -1 : 0;
 }
 
-// Free each word and its list of paths.
+// free the paths for each word, then the word itself
 static void free_index(void) {
     for (size_t i = 0; i < WORD_BUCKETS; i++) {
         while (words[i]) {
@@ -207,7 +207,8 @@ static void free_index(void) {
     }
 }
 
-// Build the index from stdin and save it only if the records are valid.
+// ---------- main ---------- //
+
 int main(int argc, char **argv) {
     if (argc != 2) {
         fputs("usage: indexer index.txt\n", stderr);
@@ -215,7 +216,7 @@ int main(int argc, char **argv) {
     }
 
     int status = read_records();
-    if (status == 0)
+    if (status == 0)  // bad FILE line = don't overwrite the index
         status = save_index(argv[1]);
     free_index();
     return status == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
