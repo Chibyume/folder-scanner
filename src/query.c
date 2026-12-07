@@ -4,10 +4,12 @@
 #include <inttypes.h>
 #include <sys/types.h>
 
+// Use the same sort order for search terms and paths.
 static int compare_strings(const void *a, const void *b) {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
+// Check the search terms, lowercase them and remove repeats after sorting.
 static size_t prepare_words(char **words, size_t count) {
     for (size_t i = 0; i < count; i++) {
         if (!*words[i])
@@ -28,6 +30,7 @@ static size_t prepare_words(char **words, size_t count) {
     return unique;
 }
 
+// Check the row count against the paths and sort them for comparison.
 static int read_paths(char *fields, char ***result, size_t *count) {
     const char *number = next_field(&fields);
     if (!number || *number < '0' || *number > '9')
@@ -65,6 +68,7 @@ static int read_paths(char *fields, char ***result, size_t *count) {
     return 1;
 }
 
+// Keep only paths that also appear in the next list.
 static void intersect_paths(char **paths, size_t path_count, char **matches, size_t *count) {
     size_t j = 0;
     size_t kept = 0;
@@ -79,6 +83,7 @@ static void intersect_paths(char **paths, size_t path_count, char **matches, siz
     *count = kept;
 }
 
+// Walk the sorted index and print paths shared by all search terms.
 static int search(FILE *index, const char *index_path, char **words, size_t word_count) {
     char **matches = NULL;
     size_t match_count = 0, term = 0;
@@ -147,6 +152,7 @@ static int search(FILE *index, const char *index_path, char **words, size_t word
     return failed ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
+// Check the arguments and search the requested index file.
 int main(int argc, char **argv) {
     size_t word_count = argc >= 3 ? prepare_words(argv + 2, (size_t)(argc - 2)) : 0;
     if (word_count == 0) {

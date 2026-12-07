@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Resize an array and stop if its size overflows or memory runs out.
 static inline void *resize(void *ptr, size_t count, size_t size) {
     void *result = NULL;
     if (count <= SIZE_MAX / size)
@@ -18,11 +19,13 @@ static inline void *resize(void *ptr, size_t count, size_t size) {
     return result;
 }
 
+// Keep a copy of a string after its input buffer changes.
 static inline char *copy_string(const char *s) {
     size_t size = strlen(s) + 1;
     return memcpy(resize(NULL, size, 1), s, size);
 }
 
+// Return one tab-separated field and move to the next one.
 static inline char *next_field(char **line) {
     if (!*line)
         return NULL;
@@ -34,11 +37,13 @@ static inline char *next_field(char **line) {
     return field;
 }
 
+// Treat ASCII letters and digits as part of a word.
 static inline int word_char(int ch) {
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
            (ch >= '0' && ch <= '9');
 }
 
+// Convert uppercase ASCII letters to lowercase.
 static inline int lower_char(int ch) {
     if (ch >= 'A' && ch <= 'Z')
         return ch + ('a' - 'A');

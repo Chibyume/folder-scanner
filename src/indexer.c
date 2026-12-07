@@ -6,6 +6,7 @@
 
 #define WORD_BUCKETS 8192
 
+// Each word keeps the paths of files that contain it.
 typedef struct Word {
     char *text;
     char **paths;
@@ -16,6 +17,7 @@ typedef struct Word {
 static Word *words[WORD_BUCKETS];
 static size_t word_count;
 
+// Find or create the word and record its file path.
 static void add_word(const char *text, const char *path) {
     unsigned long hash = 0;
     for (const unsigned char *p = (const unsigned char *)text; *p; p++)
@@ -41,39 +43,40 @@ static void add_word(const char *text, const char *path) {
     word->paths[word->count++] = copy_string(path);
 }
 
-static int index_file(const char *path) {
+// Read the whole file before adding words so a failed read leaves no partial matches.
+static void index_file(const char *path) {
     FILE *in = fopen(path, "r");
     if (!in) {
         fprintf(stderr, "%s: %s\n", path, strerror(errno));
-        return -1;
+        return;
     }
 
-    size_t len = 0, capacity = 64;
-    char *word = resize(NULL, capacity, 1);
+    size_t len = 0, capacity = 4096;
+    char *text = resize(NULL, capacity, 1);
     int ch;
-    do {
-        ch = fgetc(in);
-        if (word_char(ch)) {
-            if (len + 1 == capacity) {
-                capacity *= 2;
-                word = resize(word, capacity, 1);
-            }
-            word[len++] = (char)lower_char(ch);
-        } else if (len) {
-            word[len] = '\0';
-            add_word(word, path);
-            len = 0;
+    while ((ch = fgetc(in)) != EOF) {
+        if (len + 1 == capacity) {
+            capacity *= 2;
+            text = resize(text, capacity, 1);
         }
-    } while (ch != EOF);
+        text[len++] = word_char(ch) ? (char)lower_char(ch) : '\0';
+    }
 
     int failed = ferror(in);
-    if (failed)
-        fprintf(stderr, "%s: read failed\n", path);
     fclose(in);
-    free(word);
-    return failed ? -1 : 0;
+    if (failed) {
+        fprintf(stderr, "%s: read failed\n", path);
+    } else {
+        text[len] = '\0';
+        for (char *word = text; word < text + len; word += strlen(word) + 1) {
+            if (*word)
+                add_word(word, path);
+        }
+    }
+    free(text);
 }
 
+// Check that the byte count fits in an unsigned 64-bit integer.
 static int valid_size(const char *size) {
     if (!size || *size < '0' || *size > '9')
         return 0;
@@ -84,6 +87,7 @@ static int valid_size(const char *size) {
     return !errno && *end == '\0' && bytes <= UINT64_MAX;
 }
 
+// Accept one to sixteen hexadecimal digits.
 static int valid_hash(const char *hash) {
     if (!hash)
         return 0;
@@ -91,6 +95,7 @@ static int valid_hash(const char *hash) {
     return digits > 0 && digits <= 16 && hash[digits] == '\0';
 }
 
+// Check each scanner record and flag malformed lines before saving the index.
 static int read_records(void) {
     char *line = NULL;
     size_t capacity = 0, number = 0;
@@ -116,30 +121,32 @@ static int read_records(void) {
             failed = 1;
             continue;
         }
-        
-        index_file(path); // Edited this to fix the fact that one bad file breaks the scanner and throws away the info of all the other thousand files. ("bad file" e.g., changed permissions, deleted, moved locations, etc.) - john 🌴 (12/5/26)
-    } 
+
+        index_file(path);
+    }
     if (ferror(stdin)) {
         fputs("could not read scanner output\n", stderr);
         failed = 1;
     }
-    
+
     free(line);
     return failed ? -1 : 0;
 }
 
+// Compare words in alphabetical order.
 static int by_word(const void *a, const void *b) {
     const Word *left = *(Word *const *)a;
     const Word *right = *(Word *const *)b;
     return strcmp(left->text, right->text);
 }
 
+// Compare paths so their order is independent of the scanner threads.
 static int by_path(const void *a, const void *b) {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
+// Sort the paths and write each distinct path once for this word.
 static void write_word(FILE *out, Word *word) {
-    // Sort paths so worker order does not change the index.
     qsort(word->paths, word->count, sizeof(*word->paths), by_path);
     size_t unique = 1;
     for (size_t i = 1; i < word->count; i++) {
@@ -156,6 +163,7 @@ static void write_word(FILE *out, Word *word) {
     word->count = unique;
 }
 
+// Collect the words from the hash table and write the rows in sorted order.
 static int save_index(const char *path) {
     FILE *out = fopen(path, "w");
     if (!out) {
@@ -184,6 +192,7 @@ static int save_index(const char *path) {
     return failed ? -1 : 0;
 }
 
+// Free each word and its list of paths.
 static void free_index(void) {
     for (size_t i = 0; i < WORD_BUCKETS; i++) {
         while (words[i]) {
@@ -198,6 +207,7 @@ static void free_index(void) {
     }
 }
 
+// Build the index from stdin and save it only if the records are valid.
 int main(int argc, char **argv) {
     if (argc != 2) {
         fputs("usage: indexer index.txt\n", stderr);
