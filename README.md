@@ -89,7 +89,7 @@ requested word. There is no output when no file matches.
 
 Duplicate files are two or more processed files with the same content hash and file size. Each file is recorded in a shared hash table containing its hash, size, and path. Worker threads safely add entries to this table using `hash_lock` to prevent concurrent access problems.
 
-After all worker threads finish, the entries are copied into an array and sorted by hash, size, and path. Files with matching hashes and sizes are grouped together. Groups containing at least two files are written to `dupes.txt`, along with the number of files and their size.
+After all worker threads finish, the entries are copied into an array and sorted by hash, size, and path. Files with matching hashes and sizes are grouped together. Groups containing at least two files are written to `dupes.txt`, along with the number of files and their size. Because the results are sorted, dupes.txt is identical for every thread count.
 
 ### Duplicate folders
 
@@ -99,7 +99,7 @@ Folder names are not included in the fingerprint calculation, so folders can hav
 
 ### Limitations and threading
 
-Duplicate detection uses 64-bit hashes, so there is a theoretical risk of hash collisions. The scanner compares hashes and file sizes rather than performing a final byte-for-byte comparison. Only processed files contribute to folder fingerprints, and empty folders are not reported as duplicate folders.
+Duplicate detection uses 64-bit hashes, so there is a theoretical risk of hash collisions. The scanner compares hashes and file sizes rather than performing a final byte-for-byte comparison. Only processed files contribute to folder fingerprints, and empty folders are not reported as duplicate folders. Nested matches, 
 
 Duplicate analysis runs after the worker threads have finished. This allows the report to be sorted and generated without workers simultaneously modifying the duplicate results. The shared duplicate hash table is protected by `hash_lock` while workers are scanning.
 
@@ -110,10 +110,6 @@ Machine: Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz, 8 cores available to WSL. Inp
 (2,008 files). One untimed warm-up run, then 3 timed runs per thread count.
 Elapsed time covers the multithreaded scan only; the duplicate analysis runs
 afterward on one thread and is not included.
-
-One untimed warm-up run, then 3 timed runs per thread count. Elapsed
-time covers the multithreaded scan only; the duplicate analysis runs afterward on
-one thread and is not included.
 
 | Threads | Run 1 (s) | Run 2 (s) | Run 3 (s) | Average (s) | Output identical to 1 thread? |
 | --- | --- | --- | --- | --- | --- |
@@ -131,3 +127,6 @@ Beyond 4 threads there is little new hardware to use, so remaining time heads to
 - tests/check_same.sh runs 1 and 8 threads and compares the FILE output, dupes.txt and summary counts; IDENTICAL on testdata and on /usr/include
 - ThreadSanitizer: 0 warnings at 8 threads. valgrind: 0 bytes in use at exit and 0 errors for the scanner
 - tests/edge_cases.sh checks empty folders, paths with spaces, deeply nested folders, restricted directory permissions, symlink loops, missing arguments, nonexistent folders, and 20 repeated runs with 16 threads.
+- tests/index_query.sh tests the indexer and query on their own (paths with spaces,
+  \r\n input, malformed records, mixed-case queries, empty input)
+- valgrind: 0 bytes in use at exit and 0 errors for the indexer and query
