@@ -99,7 +99,7 @@ Folder names are not included in the fingerprint calculation, so folders can hav
 
 ### Limitations and threading
 
-Duplicate detection uses 64-bit hashes, so there is a theoretical risk of hash collisions. The scanner compares hashes and file sizes rather than performing a final byte-for-byte comparison. Only processed files contribute to folder fingerprints, and empty folders are not reported as duplicate folders. Nested matches, 
+Duplicate detection uses 64-bit hashes, so there is a theoretical risk of hash collisions. The scanner compares hashes and file sizes rather than performing a final byte-for-byte comparison. Only processed files contribute to folder fingerprints, and empty folders are not reported as duplicate folders. Nested matches such as alpha/sub and beta/sub are reported as their own pairs.
 
 Duplicate analysis runs after the worker threads have finished. This allows the report to be sorted and generated without workers simultaneously modifying the duplicate results. The shared duplicate hash table is protected by `hash_lock` while workers are scanning.
 
