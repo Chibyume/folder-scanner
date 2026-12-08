@@ -85,11 +85,24 @@ requested word. There is no output when no file matches.
 
 ## Duplicates
 
-Duplicate files are two or more processed files with the same size and same hash of their contents. Each worker thread has (hash, size, path) to a shared hash table.
+### Duplicate files
 
-Duplicate folders are duplicates when they contain the same files at the same relative paths with the same content. Folder names aren't compared here.
-Each folder gets their own 64-bit fingerprint - the sum over every file inside it, of the hash to the relative path. Mixing path and content inside of it results in a different fingerprint.
-Folders with same fingerprint and file count are duplicates.
+Duplicate files are two or more processed files with the same content hash and file size. Each file is recorded in a shared hash table containing its hash, size, and path. Worker threads safely add entries to this table using `hash_lock` to prevent concurrent access problems.
+
+After all worker threads finish, the entries are copied into an array and sorted by hash, size, and path. Files with matching hashes and sizes are grouped together. Groups containing at least two files are written to `dupes.txt`, along with the number of files and their size.
+
+### Duplicate folders
+
+Duplicate folders are folders with matching fingerprints and the same number of processed files. Each processed file contributes a fingerprint based on its content hash and relative path inside the folder. These fingerprints are added together to produce a folder's final 64-bit fingerprint.
+
+Folder names are not included in the fingerprint calculation, so folders can have different names and still be considered duplicates. The relative paths and file contents must match for their fingerprints to match.
+
+### Limitations and threading
+
+Duplicate detection uses 64-bit hashes, so there is a theoretical risk of hash collisions. The scanner compares hashes and file sizes rather than performing a final byte-for-byte comparison. Only processed files contribute to folder fingerprints, and empty folders are not reported as duplicate folders.
+
+Duplicate analysis runs after the worker threads have finished. This allows the report to be sorted and generated without workers simultaneously modifying the duplicate results. The shared duplicate hash table is protected by `hash_lock` while workers are scanning.
+
 
 ## Performance comparison
 
@@ -117,3 +130,4 @@ Beyond 4 threads there is little new hardware to use, so remaining time heads to
 - tests/make_testdata.sh builds a small folder with known answers (duplicate files and folders, a skipped .png, an unreadable file, a symlink loop)
 - tests/check_same.sh runs 1 and 8 threads and compares the FILE output, dupes.txt and summary counts; IDENTICAL on testdata and on /usr/include
 - ThreadSanitizer: 0 warnings at 8 threads. valgrind: 0 bytes in use at exit and 0 errors for the scanner
+- tests/edge_cases.sh checks empty folders, paths with spaces, deeply nested folders, restricted directory permissions, symlink loops, missing arguments, nonexistent folders, and 20 repeated runs with 16 threads.
